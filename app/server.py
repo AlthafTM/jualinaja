@@ -1848,6 +1848,15 @@ COOKIE = "bk_session"
 CSRF_COOKIE = "bk_csrf"
 CSRF_EXEMPT = ("/api/login", "/api/signup", "/api/logout", "/api/reset/request", "/api/reset/confirm")
 BLOCKED_STATIC = (".py", ".pyc", ".db", ".log", ".sqlite", ".bak")
+PUBLIC_STATIC_FILES = {
+    "404.html", "akun.html", "bantuan.html", "cari.html", "index.html", "jelajah.html",
+    "jual.html", "listing.html", "moderasi.html", "privasi.html", "profil.html", "syarat.html",
+    "assets/THIRD-PARTY-NOTICES.txt", "assets/fonts/OFL.txt", "assets/fonts/nunito/OFL.txt",
+    "assets/stock/photos.json", "assets/stock/README.md",
+}
+PUBLIC_ASSET_TYPES = {
+    ".css", ".gif", ".ico", ".jpeg", ".jpg", ".js", ".png", ".svg", ".ttf", ".webp", ".woff", ".woff2",
+}
 
 
 def rate_ok(ip: str) -> bool:
@@ -2110,6 +2119,22 @@ class Handler(SimpleHTTPRequestHandler):
             return
         super().do_GET()
 
+    def send_head(self):
+        if CLOUD_MODE:
+            target = Path(self.translate_path(self.path)).resolve()
+            if target == ROOT:
+                target = (ROOT / "index.html").resolve()
+            if not target.is_relative_to(ROOT) or not target.is_file():
+                self.send_error(404, "tidak tersedia")
+                return None
+            public_path = target.relative_to(ROOT)
+            public_asset = (public_path.parts[0] == "assets" and target.suffix in PUBLIC_ASSET_TYPES
+                            and not any(part.startswith(".") for part in public_path.parts))
+            if public_path.as_posix() not in PUBLIC_STATIC_FILES and not public_asset:
+                self.send_error(404, "tidak tersedia")
+                return None
+        return super().send_head()
+
     def _serve_listing_page(self, listing_id: str) -> None:
         conn = db()
         try:
@@ -2165,9 +2190,9 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/logout":
                 body = {"token": self._cookie_token() or body.get("token", "")}
             code, payload = api_post(path, body, uid, conn, self.address_string())
-            if code == 200 and path in ("/api/login", "/api/signup") and payload.get("token"):
+            if code == 200 and path in ("/api/login", "/api/signup") and (token := payload.pop("token", None)):
                 self._json_with_cookies(code, payload, [
-                    f"{COOKIE}={payload['token']}; Path=/; Max-Age={SESSION_DAYS * 86400}; HttpOnly; SameSite={COOKIE_SAMESITE}{COOKIE_SECURITY}",
+                    f"{COOKIE}={token}; Path=/; Max-Age={SESSION_DAYS * 86400}; HttpOnly; SameSite={COOKIE_SAMESITE}{COOKIE_SECURITY}",
                     f"{CSRF_COOKIE}={payload.get('csrf', '')}; Path=/; Max-Age={SESSION_DAYS * 86400}; SameSite={COOKIE_SAMESITE}{COOKIE_SECURITY}",
                 ])
                 return

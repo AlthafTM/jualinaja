@@ -56,6 +56,16 @@ class CloudBackendTests(unittest.TestCase):
             with patch.dict(os.environ, config):
                 spec.loader.exec_module(app)
             with serve(app) as base:
+                for path in ("/", "/assets/app.js"):
+                    with self.subTest(path=path), urlopen(base + path, timeout=5) as response:
+                        self.assertEqual(response.status, 200)
+                for path in ("/.gitignore", "/server.py", "/assets/", "/tests/"):
+                    with self.subTest(path=path):
+                        for method in ("GET", "HEAD"):
+                            with self.assertRaises(HTTPError) as error:
+                                urlopen(Request(base + path, method=method), timeout=5)
+                            with error.exception as response:
+                                self.assertEqual(response.status, 404)
                 status, catalog, _ = request(base, "/api/listings")
                 self.assertEqual(status, 200)
                 self.assertEqual(catalog["items"], [])
@@ -66,9 +76,11 @@ class CloudBackendTests(unittest.TestCase):
                 })
                 self.assertEqual(status, 200)
                 self.assertNotIn("demo_verify_code", account)
+                self.assertNotIn("token", account)
                 cookies = headers.get_all("Set-Cookie")
                 self.assertEqual(len(cookies), 2)
                 self.assertTrue(all("; Secure" in value for value in cookies))
+                self.assertIn("HttpOnly", next(value for value in cookies if value.startswith("bk_session=")))
                 cookie = "; ".join(value.split(";", 1)[0] for value in cookies)
                 status, _, _ = request(base, "/api/reset/request", {"email": "cloud@example.test"})
                 self.assertEqual(status, 503)
@@ -82,6 +94,13 @@ class CloudBackendTests(unittest.TestCase):
                 status, account, _ = request(base, "/api/me", cookie=cookie)
                 self.assertEqual(status, 200)
                 self.assertIsNone(account["user"])
+                status, account, headers = request(base, "/api/login", {
+                    "email": "cloud@example.test", "password": "test-fixture-password"
+                })
+                self.assertEqual(status, 200)
+                self.assertNotIn("token", account)
+                self.assertIn("HttpOnly", next(value for value in headers.get_all("Set-Cookie")
+                                               if value.startswith("bk_session=")))
             self.assertTrue(database.is_file())
 
     def test_cloud_cors_preflight_samesite_none_and_cross_origin_csrf(self):
