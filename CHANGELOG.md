@@ -2,6 +2,11 @@
 
 Each published `main` update gets a new version and matching release notes. Local experiments and uncommitted work do not create releases.
 
+## [0.11.1] - 2026-11-29
+
+- Secure cloud demo seeding, reuse the existing managed-host configuration, and document collaborator publishing access.
+- See [release notes](releases/0.11.1.md).
+
 ## [0.11.0] - 2026-11-29
 
 - See [release notes](releases/0.11.0.md).

@@ -46,6 +46,11 @@ git push origin main
 
 These examples are not standing permission for an AI to run commit/push.
 
+Repository collaborators with GitHub write access can follow this workflow
+from their own checkout and push a reviewed merge with their own GitHub account.
+Contributors without write access can open a pull request for a collaborator to
+review and merge.
+
 ## Optional local commit hook
 
 After reviewing the hook, a collaborator can opt into this repository's pre-commit guard:

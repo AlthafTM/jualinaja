@@ -1,13 +1,8 @@
 -- JualinAja database schema
 --
--- Generated from app/server.py by backend/extract_schema.py. Do not hand-edit:
--- the server is the source of truth and runs this same DDL on first start.
+-- Generated from app/server.py by backend/extract_schema.py. Do not hand-edit.
+-- The runtime initializes SQLite and applies database migrations in init_db().
 -- Table count: 16
---
--- Database engine: SQLite 3 (stdlib sqlite3). Portable to PostgreSQL with the
--- usual changes (AUTOINCREMENT, the ? placeholder, partial indexes are supported
--- by both, but CREATE UNIQUE INDEX ... WHERE works identically only on SQLite
--- and PostgreSQL 9.5+).
 
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -406,13 +406,15 @@ def ensure_moderator(conn: sqlite3.Connection) -> None:
         ("moderator", "moderator@example.com", hash_password("demo1234"), "moderator", now_iso()))
 
 
-def seed(conn: sqlite3.Connection) -> None:
+def seed(conn: sqlite3.Connection, *, demo_login: bool = True) -> None:
     stamp = now_iso()
     ids = {}
     for name, mail in SEED_USERS:
+        login_email = mail if demo_login else f"{name}@example.invalid"
+        password_hash = hash_password("demo1234") if demo_login else ""
         cur = conn.execute(
             "INSERT INTO users (name, email, pass_hash, created_at) VALUES (?,?,?,?)",
-            (name, mail, hash_password("demo1234"), stamp),
+            (name, login_email, password_hash, stamp),
         )
         ids[name] = cur.lastrowid
     for (lid, owner, title, price, old, cat, cond, city, desc, nphotos, created) in SEED_LISTINGS:
@@ -431,10 +433,8 @@ def seed(conn: sqlite3.Connection) -> None:
             (wid, ids[owner], title, cat, lo, hi, city, note,
              (datetime.now(timezone.utc) + timedelta(days=WANTED_DAYS)).replace(microsecond=0).isoformat(), created),
         )
-    # akun moderator untuk meninjau laporan; kata sandinya sama dengan akun demo lain
-    conn.execute(
-        "INSERT INTO users (name, email, pass_hash, role, email_verified, created_at) VALUES (?,?,?,?,1,?)",
-        ("moderator", "moderator@example.com", hash_password("demo1234"), "moderator", stamp))
+    if demo_login:
+        ensure_moderator(conn)
 
 
 # ---------------------------------------------------------------- bantu

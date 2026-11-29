@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-state = Path.home() / ".bukatoko"
+state = Path(os.environ.get("JUALINAJA_STATE") or (Path.home() / ".bukatoko"))
 state.mkdir(mode=0o700, exist_ok=True)
 os.environ["BUKATOKO_CLOUD"] = "1"
 os.environ["BUKATOKO_DB"] = str(state / "bukatoko.db")
