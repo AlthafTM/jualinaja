@@ -56,6 +56,8 @@ def application(environ, start_response):
         request.do_PATCH()
     elif method == "DELETE":
         request.do_DELETE()
+    elif method == "OPTIONS":
+        request.do_OPTIONS()
     else:
         request.send_error(501)
     start_response(request.status, request.response_headers)

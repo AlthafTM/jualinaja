@@ -3,12 +3,16 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-function fixture(apiOrigin, cookie='') {
+function fixture(apiOrigin, cookie='', responder) {
   const requests=[];
   const window=apiOrigin ? {BukatokoConfig:{apiOrigin}} : {};
   const context={window,URL,URLSearchParams,localStorage:{getItem:()=>null},sessionStorage:{getItem:()=>null},
     document:{readyState:'loading',cookie,addEventListener:()=>{}},
-    fetch:async (url,options)=>{requests.push({url,options});return {ok:true,json:async()=>({user:null})};}};
+    fetch:async (url,options)=>{
+      requests.push({url,options});
+      const body=responder ? responder(url,options) : {user:null};
+      return {ok:true,json:async()=>body};
+    }};
   const source=fs.readFileSync(path.resolve(__dirname,'../app/assets/app.js'),'utf8').replace(
     'if (document.readyState === "loading")',
     'window.connectionTest={api,backendURL,pageRequest,advance:()=>pageEpoch++}; if (document.readyState === "loading")');
@@ -48,9 +52,22 @@ test('a Pages-origin CSRF cookie is not forwarded to a different backend origin'
   await api.api('/api/saved/item',{method:'POST'});
   assert.equal(requests[0].options.headers['X-CSRF-Token'],undefined);
 });
-test('uploads use the backend origin while local and blob assets remain unchanged',()=>{
+test('cross-origin session CSRF returned by backend is sent on writes and cleared on logout',async()=>{
+  const {api,requests}=fixture('https://backend.example','bk_csrf=unrelated-token',(url)=>{
+    if(url.endsWith('/api/me'))return {id:1,name:'u',csrf:'backend-csrf-123'};
+    return {ok:true};
+  });
+  await api.api('/api/me');
+  await api.api('/api/saved/item',{method:'POST'});
+  await api.api('/api/logout',{method:'POST',body:{token:''}});
+  await api.api('/api/saved/item',{method:'POST'});
+  assert.equal(requests[1].options.headers['X-CSRF-Token'],'backend-csrf-123');
+  assert.equal(requests[3].options.headers['X-CSRF-Token'],undefined);
+});
+test('uploads and avatars use the backend origin while local and blob assets remain unchanged',()=>{
   const {api}=fixture('https://backend.example');
   assert.equal(api.backendURL('/uploads/a.jpg'),'https://backend.example/uploads/a.jpg');
+  assert.equal(api.backendURL('/avatars/a.jpg'),'https://backend.example/avatars/a.jpg');
   for(const value of ['assets/favicon.svg','blob:dummy','https://other.example/a.jpg',undefined])
     assert.equal(api.backendURL(value),value);
 });
@@ -58,7 +75,7 @@ test('connected export loads configuration instead of the read-only adapter',()=
   const root=process.env.BUKATOKO_CONNECTED_PAGES_DIR || path.resolve(__dirname,'../_site-live');
   const script=fs.readFileSync(path.join(root,'assets/runtime-config.js'),'utf8');
   const context={window:{}};vm.runInNewContext(script,context);
-  assert.equal(context.window.BukatokoConfig.apiOrigin,'https://8123-agq3khlycogygkr5hikwu5oeiq.instabox.tech');
+  assert.equal(context.window.BukatokoConfig.apiOrigin,'https://mictlan.pythonanywhere.com');
   for(const name of fs.readdirSync(root).filter(v=>v.endsWith('.html'))){
     const html=fs.readFileSync(path.join(root,name),'utf8');
     assert.ok(html.indexOf('assets/runtime-config.js')<html.indexOf('assets/app.js'));

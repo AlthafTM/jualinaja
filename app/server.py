@@ -50,7 +50,17 @@ RESET_MINUTES = 30
 CLOUD_MODE = os.environ.get("BUKATOKO_CLOUD", "0") == "1"
 DEMO_MAIL = not CLOUD_MODE and os.environ.get("BUKATOKO_DEMO_MAIL", "1") != "0"
 SMTP_HOST = os.environ.get("BUKATOKO_SMTP_HOST", "")
+DEFAULT_CLOUD_ORIGINS = "https://althaftm.github.io"
+ALLOWED_ORIGINS = {
+    origin.strip().rstrip("/")
+    for origin in os.environ.get(
+        "BUKATOKO_ALLOWED_ORIGINS",
+        DEFAULT_CLOUD_ORIGINS if CLOUD_MODE else "",
+    ).split(",")
+    if origin.strip()
+}
 COOKIE_SECURITY = "; Secure" if CLOUD_MODE else ""
+COOKIE_SAMESITE = "None" if (CLOUD_MODE and ALLOWED_ORIGINS) else "Lax"
 
 # batas laju: (jendela detik, jumlah maksimum)
 LIMITS = {
@@ -2059,8 +2069,13 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/api/"):
             conn = db()
             try:
-                uid = session_user(conn, self._cookie_token())
+                token = self._cookie_token()
+                uid = session_user(conn, token)
                 code, payload = api_get(path, query, uid, conn)
+                if path == "/api/me" and code == 200 and uid and token and isinstance(payload, dict):
+                    row = conn.execute("SELECT csrf FROM sessions WHERE token=?", (token,)).fetchone()
+                    if row and row["csrf"]:
+                        payload["csrf"] = row["csrf"]
             except Exception as exc:  # noqa: BLE001
                 sys.stderr.write(f"api_get error: {exc}\n")
                 code, payload = 500, {"error": "kesalahan server"}
@@ -2152,14 +2167,14 @@ class Handler(SimpleHTTPRequestHandler):
             code, payload = api_post(path, body, uid, conn, self.address_string())
             if code == 200 and path in ("/api/login", "/api/signup") and payload.get("token"):
                 self._json_with_cookies(code, payload, [
-                    f"{COOKIE}={payload['token']}; Path=/; Max-Age={SESSION_DAYS * 86400}; HttpOnly; SameSite=Lax{COOKIE_SECURITY}",
-                    f"{CSRF_COOKIE}={payload.get('csrf', '')}; Path=/; Max-Age={SESSION_DAYS * 86400}; SameSite=Lax{COOKIE_SECURITY}",
+                    f"{COOKIE}={payload['token']}; Path=/; Max-Age={SESSION_DAYS * 86400}; HttpOnly; SameSite={COOKIE_SAMESITE}{COOKIE_SECURITY}",
+                    f"{CSRF_COOKIE}={payload.get('csrf', '')}; Path=/; Max-Age={SESSION_DAYS * 86400}; SameSite={COOKIE_SAMESITE}{COOKIE_SECURITY}",
                 ])
                 return
             if code == 200 and path == "/api/logout":
                 self._json_with_cookies(code, payload, [
-                    f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{COOKIE_SECURITY}",
-                    f"{CSRF_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax{COOKIE_SECURITY}",
+                    f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite={COOKIE_SAMESITE}{COOKIE_SECURITY}",
+                    f"{CSRF_COOKIE}=; Path=/; Max-Age=0; SameSite={COOKIE_SAMESITE}{COOKIE_SECURITY}",
                 ])
                 return
         except Exception as exc:  # noqa: BLE001
@@ -2317,7 +2332,30 @@ class Handler(SimpleHTTPRequestHandler):
                 return
         super().send_error(code, message, explain)
 
+    def _cors_origin(self) -> str | None:
+        origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        return origin if origin and origin in ALLOWED_ORIGINS else None
+
+    def do_OPTIONS(self):  # noqa: N802
+        origin = self._cors_origin()
+        if not origin:
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def end_headers(self):
+        origin = self._cors_origin()
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Vary", "Origin")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
         # aset teks tidak boleh di-cache heuristik: demo ini sering berubah

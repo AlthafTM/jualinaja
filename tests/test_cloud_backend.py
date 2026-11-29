@@ -24,15 +24,20 @@ def serve(app):
             worker.join()
 
 
-def request(base, path, body=None, cookie=""):
+def request(base, path, body=None, cookie="", method=None, extra_headers=None):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json", "Cookie": cookie}
+    if extra_headers:
+        headers.update(extra_headers)
+    req = Request(base + path, data=data, headers=headers, method=method)
     try:
-        response = urlopen(Request(base + path, data=data, headers=headers), timeout=5)
+        response = urlopen(req, timeout=5)
     except HTTPError as error:
         response = error
     with response:
-        return response.status, json.load(response), response.headers
+        raw = response.read()
+        parsed = json.loads(raw) if raw else {}
+        return response.status, parsed, response.headers
 
 
 class CloudBackendTests(unittest.TestCase):
@@ -78,3 +83,110 @@ class CloudBackendTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertIsNone(account["user"])
             self.assertTrue(database.is_file())
+
+    def test_cloud_cors_preflight_samesite_none_and_cross_origin_csrf(self):
+        with tempfile.TemporaryDirectory() as root:
+            database = Path(root) / "persistent.db"
+            config = {
+                "BUKATOKO_CLOUD": "1",
+                "BUKATOKO_DB": str(database),
+                "BUKATOKO_UPLOAD_DIR": str(Path(root) / "uploads"),
+                "BUKATOKO_SMTP_HOST": "",
+                "BUKATOKO_ALLOWED_ORIGINS": "https://althaftm.github.io",
+            }
+            source = Path(__file__).resolve().parents[1] / "app/server.py"
+            spec = importlib.util.spec_from_file_location("bukatoko_cloud_cors_test", source)
+            app = importlib.util.module_from_spec(spec)
+            with patch.dict(os.environ, config):
+                spec.loader.exec_module(app)
+            with serve(app) as base:
+                # Preflight for allowed origin succeeds with credentialed CORS headers
+                status, _, headers = request(
+                    base, "/api/signup", method="OPTIONS",
+                    extra_headers={"Origin": "https://althaftm.github.io"},
+                )
+                self.assertEqual(status, 204)
+                self.assertEqual(headers.get("Access-Control-Allow-Origin"), "https://althaftm.github.io")
+                self.assertEqual(headers.get("Access-Control-Allow-Credentials"), "true")
+                self.assertIn("X-CSRF-Token", headers.get("Access-Control-Allow-Headers", ""))
+
+                # Disallowed origin is rejected on preflight and gets no ACAO header
+                status, _, headers = request(
+                    base, "/api/signup", method="OPTIONS",
+                    extra_headers={"Origin": "https://evil.example"},
+                )
+                self.assertEqual(status, 403)
+                self.assertIsNone(headers.get("Access-Control-Allow-Origin"))
+
+                # Signup issues SameSite=None; Secure cookies and returns csrf on /api/me
+                status, account, headers = request(
+                    base, "/api/signup",
+                    {"name": "cors-user", "email": "cors@example.test", "password": "test-fixture-password"},
+                    extra_headers={"Origin": "https://althaftm.github.io"},
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(headers.get("Access-Control-Allow-Origin"), "https://althaftm.github.io")
+                cookies = headers.get_all("Set-Cookie")
+                self.assertTrue(all("SameSite=None; Secure" in value for value in cookies))
+                cookie = "; ".join(value.split(";", 1)[0] for value in cookies)
+
+                status, me, headers = request(
+                    base, "/api/me", cookie=cookie,
+                    extra_headers={"Origin": "https://althaftm.github.io"},
+                )
+                self.assertEqual(status, 200)
+                self.assertTrue(me.get("csrf"))
+
+                # Authenticated cross-origin write without X-CSRF-Token is rejected, with token succeeds
+                wanted_payload = {
+                    "title": "Kamera mirrorless",
+                    "category": "Elektronik",
+                    "price_min": 2000000,
+                    "price_max": 4000000,
+                    "city": "Bandung",
+                    "note": "Cari kondisi mulus",
+                }
+                status, _, _ = request(
+                    base, "/api/wanted", wanted_payload, cookie=cookie,
+                    extra_headers={"Origin": "https://althaftm.github.io"},
+                )
+                self.assertEqual(status, 403)
+                status, created, _ = request(
+                    base, "/api/wanted", wanted_payload, cookie=cookie,
+                    extra_headers={
+                        "Origin": "https://althaftm.github.io",
+                        "X-CSRF-Token": me["csrf"],
+                    },
+                )
+                self.assertEqual(status, 201)
+                self.assertTrue(created.get("id"))
+
+                # WSGI adapter also dispatches OPTIONS preflight without returning 501
+                import io
+                import sys
+                app_dir = str(Path(__file__).resolve().parents[1] / "app")
+                sys.path.insert(0, app_dir)
+                try:
+                    with patch.dict(os.environ, config):
+                        wsgi_spec = importlib.util.spec_from_file_location(
+                            "bukatoko_wsgi_cors_test", Path(app_dir) / "wsgi_adapter.py"
+                        )
+                        wsgi_mod = importlib.util.module_from_spec(wsgi_spec)
+                        with patch.dict(sys.modules, {"server": app}):
+                            wsgi_spec.loader.exec_module(wsgi_mod)
+                    captured = {}
+                    def start_response(status_line, resp_headers):
+                        captured["status"] = status_line
+                        captured["headers"] = dict(resp_headers)
+                    wsgi_mod.application({
+                        "REQUEST_METHOD": "OPTIONS",
+                        "PATH_INFO": "/api/signup",
+                        "QUERY_STRING": "",
+                        "HTTP_ORIGIN": "https://althaftm.github.io",
+                        "REMOTE_ADDR": "127.0.0.1",
+                        "wsgi.input": io.BytesIO(b""),
+                    }, start_response)
+                    self.assertTrue(captured["status"].startswith("204"))
+                    self.assertEqual(captured["headers"].get("Access-Control-Allow-Origin"), "https://althaftm.github.io")
+                finally:
+                    sys.path.remove(app_dir)

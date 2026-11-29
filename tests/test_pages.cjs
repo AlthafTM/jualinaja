@@ -38,11 +38,11 @@ test('export contains only frontend and public fixtures', () => {
   }
 });
 
-test('Pages publishes the self-contained preview rather than the cross-origin build', () => {
+test('Pages publishes the connected _site-live build targeting PythonAnywhere', () => {
   const workflow=fs.readFileSync(path.resolve(__dirname,'../.github/workflows/pages.yml'),'utf8');
-  assert.match(workflow,/path: _site\s*\n/);
-  assert.doesNotMatch(workflow,/path: _site-live/);
-  assert.match(workflow,/run: python tools\/build_pages\.py\s*\n/);
+  assert.match(workflow,/path: _site-live\s*\n/);
+  assert.doesNotMatch(workflow,/path: _site\s*\n/);
+  assert.match(workflow,/--output _site-live --api-origin https:\/\/mictlan\.pythonanywhere\.com/);
 });
 test('export includes the credited reference photos without missing or altered assets', () => {
   const stock=path.join(root,'assets/stock');

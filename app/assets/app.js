@@ -218,17 +218,20 @@
 
   /* ---------- api ---------- */
   var API_ORIGIN = window.BukatokoConfig && window.BukatokoConfig.apiOrigin || "";
+  var sessionCsrf = "";
   function backendURL(path) {
-    if (!path || !API_ORIGIN || !/^\/(api|uploads)\//.test(path)) return path;
+    if (!path || !API_ORIGIN || !/^\/(api|uploads|avatars)\//.test(path)) return path;
     return API_ORIGIN + path;
   }
   function csrfHeaders(method) {
     if (/^(GET|HEAD)$/i.test(method)) return {};
-    if (API_ORIGIN && (!window.location || API_ORIGIN !== window.location.origin)) return {};
+    if (API_ORIGIN && (!window.location || API_ORIGIN !== window.location.origin)) {
+      return sessionCsrf ? {"X-CSRF-Token": sessionCsrf} : {};
+    }
     var match = (document.cookie || "").match(/(?:^|;\s*)bk_csrf=([^;]*)/);
-    if (!match) return {};
+    if (!match) return sessionCsrf ? {"X-CSRF-Token": sessionCsrf} : {};
     try { return {"X-CSRF-Token": decodeURIComponent(match[1])}; }
-    catch (error) { return {}; }
+    catch (error) { return sessionCsrf ? {"X-CSRF-Token": sessionCsrf} : {}; }
   }
   function api(path, opts) {
     if (window.BukatokoPreview) return pageRequest(window.BukatokoPreview.request(path, opts));
@@ -246,6 +249,9 @@
           err.status = res.status;
           throw err;
         }
+        if (path === "/api/logout") sessionCsrf = "";
+        else if (data && typeof data.csrf === "string" && data.csrf) sessionCsrf = data.csrf;
+        else if (path === "/api/me" && data && data.user === null) sessionCsrf = "";
         return data;
       });
     }));
@@ -1252,8 +1258,9 @@
         return downscale(f, 1600).then(function (blob) {
           var fd = new FormData();
           fd.append("files", blob, f.name.replace(/\.\w+$/, "") + ".jpg");
-          return fetch("/api/upload", { method: "POST", body: fd, credentials: "same-origin",
-            headers: { "X-CSRF-Token": cookieValue("bk_csrf") } })
+          return fetch(backendURL("/api/upload"), { method: "POST", body: fd,
+            credentials: API_ORIGIN ? "include" : "same-origin",
+            headers: csrfHeaders("POST") })
             .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || "unggah gagal"); return d; }); });
         });
       })).then(function (res) {
