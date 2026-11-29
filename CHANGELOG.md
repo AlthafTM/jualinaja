@@ -2,6 +2,11 @@
 
 Each published `main` update gets a new version and matching release notes. Local experiments and uncommitted work do not create releases.
 
+## [0.10.7] - 2026-11-29
+
+- Keep session tokens out of login and signup response bodies and restrict cloud static serving to public files.
+- See [release notes](releases/0.10.7.md).
+
 ## [0.10.6] - 2026-11-29
 
 - See [release notes](releases/0.10.6.md).
