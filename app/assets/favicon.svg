@@ -1,5 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>JualinAja</title>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="#7038E8"/>
-  <path fill="#C8F542" fill-rule="evenodd" d="M29 13h15l9 10-9 10v5c0 9-6 15-15 15-7 0-12-3-15-9a5 5 0 0 1 9-4c1 2 3 3 6 3 4 0 5-2 5-5V26h-5a6.5 6.5 0 0 1 0-13Zm14 10a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0Z"/>
+  <style>
+    .j, .a { fill: none; stroke: #7038E8; stroke-width: 6.8; stroke-linecap: round; stroke-linejoin: round; }
+    @media (prefers-color-scheme: dark) {
+      .j { stroke: #D1FF52; }
+      .a { stroke: #FFFFFF; }
+    }
+  </style>
+  <path class="j" d="M43.2 15.97L35.5 11.5Q32 9.5 28.5 11.5L16 18.75Q12.5 20.75 16 22.75L24 27.4Q27.5 29.4 27.5 33.4V47.9Q27.5 51.9 24 49.9L16 45.25Q12.5 43.25 12.5 39.25V37.6"/>
+  <path class="a" d="M36.5 51.9V33.4Q36.5 29.4 40 27.4L48 22.75Q51.5 20.75 51.5 24.75V43.25M36.5 41.4L51.5 32.75"/>
 </svg>

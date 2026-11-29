@@ -27,7 +27,7 @@ test('export contains only frontend and public fixtures', () => {
     const supportTitles={'syarat.html':'Syarat &amp; ketentuan','privasi.html':'Kebijakan privasi','bantuan.html':'Lapor kendala teknis'};
     if(supportTitles[file])assert.ok(html.includes('<title>'+supportTitles[file]+' \u00b7 JualinAja</title>'));
     else assert.match(html, /<title>JualinAja - Jual apapun disini\.<\/title>/);
-    assert.match(html, /assets\/favicon\.svg\?v=4/);
+    assert.match(html, /assets\/favicon\.svg\?v=5/);
     assert.match(html, /assets\/react-ui\.css/);
     assert.match(fs.readFileSync(path.join(root,'assets/THIRD-PARTY-NOTICES.txt'),'utf8'), /MIT/);
     for (const module of ['preview.js','locale.js','motion.js','react-ui.js']) {
